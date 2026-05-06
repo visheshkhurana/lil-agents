@@ -341,24 +341,27 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 controller?.characters.forEach { $0.size = newSize }
             }
 
-            // Apply theme
+            // Apply theme (only if changed)
             let themeIdx = themePopup.indexOfSelectedItem
             if themeIdx < PopoverTheme.allThemes.count {
-                PopoverTheme.current = PopoverTheme.allThemes[themeIdx]
-                controller?.characters.forEach { char in
-                    let wasOpen = char.isIdleForPopover
-                    if wasOpen { char.popoverWindow?.orderOut(nil) }
-                    char.popoverWindow = nil
-                    char.terminalView = nil
-                    char.thinkingBubbleWindow = nil
-                    if wasOpen {
-                        char.createPopoverWindow()
-                        if let session = char.session, !session.history.isEmpty {
-                            char.terminalView?.replayHistory(session.history)
+                let newTheme = PopoverTheme.allThemes[themeIdx]
+                if newTheme.name != PopoverTheme.current.name {
+                    PopoverTheme.current = newTheme
+                    controller?.characters.forEach { char in
+                        let wasOpen = char.isIdleForPopover
+                        if wasOpen { char.popoverWindow?.orderOut(nil) }
+                        char.popoverWindow = nil
+                        char.terminalView = nil
+                        char.thinkingBubbleWindow = nil
+                        if wasOpen {
+                            char.createPopoverWindow()
+                            if let session = char.session, !session.history.isEmpty {
+                                char.terminalView?.replayHistory(session.history)
+                            }
+                            char.updatePopoverPosition()
+                            char.popoverWindow?.orderFrontRegardless()
+                            char.popoverWindow?.makeKey()
                         }
-                        char.updatePopoverPosition()
-                        char.popoverWindow?.orderFrontRegardless()
-                        char.popoverWindow?.makeKey()
                     }
                 }
             }
