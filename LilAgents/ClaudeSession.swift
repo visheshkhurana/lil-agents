@@ -12,6 +12,9 @@ class ClaudeSession: AgentSession {
     private(set) var isBusy = false
     private static var binaryPath: String?
 
+    private let callbackQueue = DispatchQueue(label: "com.lilagents.claude.callback")
+    private var isTerminated = false
+
     var onText: ((String) -> Void)?
     var onError: ((String) -> Void)?
     var onToolUse: ((String, [String: Any]) -> Void)?
@@ -49,6 +52,7 @@ class ClaudeSession: AgentSession {
     }
 
     private func launchProcess(binaryPath: String) {
+        isTerminated = false
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: binaryPath)
         proc.arguments = [
@@ -80,8 +84,12 @@ class ClaudeSession: AgentSession {
             let data = handle.availableData
             guard !data.isEmpty else { return }
             if let text = String(data: data, encoding: .utf8) {
-                DispatchQueue.main.async {
-                    self?.processOutput(text)
+                self?.callbackQueue.async { [weak self] in
+                    guard let self = self, !self.isTerminated else { return }
+                    DispatchQueue.main.async {
+                        guard !self.isTerminated else { return }
+                        self.processOutput(text)
+                    }
                 }
             }
         }
@@ -90,8 +98,12 @@ class ClaudeSession: AgentSession {
             let data = handle.availableData
             guard !data.isEmpty else { return }
             if let text = String(data: data, encoding: .utf8) {
-                DispatchQueue.main.async {
-                    self?.onError?(text)
+                self?.callbackQueue.async { [weak self] in
+                    guard let self = self, !self.isTerminated else { return }
+                    DispatchQueue.main.async {
+                        guard !self.isTerminated else { return }
+                        self.onError?(text)
+                    }
                 }
             }
         }
@@ -142,6 +154,9 @@ class ClaudeSession: AgentSession {
     }
 
     func terminate() {
+        callbackQueue.sync {
+            isTerminated = true
+        }
         outputPipe?.fileHandleForReading.readabilityHandler = nil
         errorPipe?.fileHandleForReading.readabilityHandler = nil
         process?.terminate()
