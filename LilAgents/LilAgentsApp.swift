@@ -118,6 +118,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(NSMenuItem.separator())
 
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        menu.addItem(settingsItem)
+
         let updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: "")
         updateItem.target = updaterController
         menu.addItem(updateItem)
@@ -251,6 +254,140 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.controller?.characters.forEach { char in
                 char.session?.terminate()
                 char.session = nil
+            }
+        }
+    }
+
+    @objc func openSettings() {
+        let alert = NSAlert()
+        alert.messageText = "lil agents Settings"
+        alert.informativeText = "Configure your AI companion preferences."
+        alert.alertStyle = .informational
+
+        let accessory = NSStackView()
+        accessory.orientation = .vertical
+        accessory.alignment = .leading
+        accessory.spacing = 12
+
+        // Provider popup
+        let providerLabel = NSTextField(labelWithString: "Provider:")
+        let providerPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        let currentProvider = controller?.characters.first?.provider ?? .claude
+        for provider in AgentProvider.allCases {
+            let item = NSMenuItem(title: provider.displayName, action: nil, keyEquivalent: "")
+            item.isEnabled = provider.isAvailable
+            providerPopup.menu?.addItem(item)
+        }
+        providerPopup.selectItem(at: AgentProvider.allCases.firstIndex(of: currentProvider) ?? 0)
+        let providerRow = NSStackView(views: [providerLabel, providerPopup])
+        providerRow.spacing = 8
+        accessory.addArrangedSubview(providerRow)
+
+        // Size popup
+        let sizeLabel = NSTextField(labelWithString: "Size:")
+        let sizePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        let currentSize = controller?.characters.first?.size ?? .large
+        for size in CharacterSize.allCases {
+            sizePopup.addItem(withTitle: size.displayName)
+        }
+        sizePopup.selectItem(at: CharacterSize.allCases.firstIndex(of: currentSize) ?? 0)
+        let sizeRow = NSStackView(views: [sizeLabel, sizePopup])
+        sizeRow.spacing = 8
+        accessory.addArrangedSubview(sizeRow)
+
+        // Theme popup
+        let themeLabel = NSTextField(labelWithString: "Style:")
+        let themePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        for theme in PopoverTheme.allThemes {
+            themePopup.addItem(withTitle: theme.name)
+        }
+        if let idx = PopoverTheme.allThemes.firstIndex(where: { $0.name == PopoverTheme.current.name }) {
+            themePopup.selectItem(at: idx)
+        }
+        let themeRow = NSStackView(views: [themeLabel, themePopup])
+        themeRow.spacing = 8
+        accessory.addArrangedSubview(themeRow)
+
+        accessory.setFrameSize(NSSize(width: 250, height: 100))
+        alert.accessoryView = accessory
+
+        alert.addButton(withTitle: "Apply")
+        alert.addButton(withTitle: "Cancel")
+
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn {
+            // Apply provider
+            let providerIdx = providerPopup.indexOfSelectedItem
+            if providerIdx < AgentProvider.allCases.count {
+                let newProvider = AgentProvider.allCases[providerIdx]
+                controller?.characters.forEach { char in
+                    if char.provider != newProvider {
+                        char.provider = newProvider
+                        char.session?.terminate()
+                        char.session = nil
+                        char.popoverWindow?.orderOut(nil)
+                        char.popoverWindow = nil
+                        char.terminalView = nil
+                        char.thinkingBubbleWindow?.orderOut(nil)
+                        char.thinkingBubbleWindow = nil
+                    }
+                }
+            }
+
+            // Apply size
+            let sizeIdx = sizePopup.indexOfSelectedItem
+            if sizeIdx < CharacterSize.allCases.count {
+                let newSize = CharacterSize.allCases[sizeIdx]
+                controller?.characters.forEach { $0.size = newSize }
+            }
+
+            // Apply theme (only if changed)
+            let themeIdx = themePopup.indexOfSelectedItem
+            if themeIdx < PopoverTheme.allThemes.count {
+                let newTheme = PopoverTheme.allThemes[themeIdx]
+                if newTheme.name != PopoverTheme.current.name {
+                    PopoverTheme.current = newTheme
+                    controller?.characters.forEach { char in
+                        let wasOpen = char.isIdleForPopover
+                        if wasOpen { char.popoverWindow?.orderOut(nil) }
+                        char.popoverWindow = nil
+                        char.terminalView = nil
+                        char.thinkingBubbleWindow = nil
+                        if wasOpen {
+                            char.createPopoverWindow()
+                            if let session = char.session, !session.history.isEmpty {
+                                char.terminalView?.replayHistory(session.history)
+                            }
+                            char.updatePopoverPosition()
+                            char.popoverWindow?.orderFrontRegardless()
+                            char.popoverWindow?.makeKey()
+                            if let terminal = char.terminalView {
+                                char.popoverWindow?.makeFirstResponder(terminal.inputField)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Update menu checkmarks
+            if let menu = statusItem?.menu {
+                for item in menu.items {
+                    if item.title == "Provider", let submenu = item.submenu {
+                        for (i, subItem) in submenu.items.enumerated() {
+                            subItem.state = i == providerPopup.indexOfSelectedItem ? .on : .off
+                        }
+                    }
+                    if item.title == "Size", let submenu = item.submenu {
+                        for (i, subItem) in submenu.items.enumerated() {
+                            subItem.state = i == sizePopup.indexOfSelectedItem ? .on : .off
+                        }
+                    }
+                    if item.title == "Style", let submenu = item.submenu {
+                        for (i, subItem) in submenu.items.enumerated() {
+                            subItem.state = i == themePopup.indexOfSelectedItem ? .on : .off
+                        }
+                    }
+                }
             }
         }
     }
