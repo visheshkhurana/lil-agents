@@ -361,6 +361,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                             char.updatePopoverPosition()
                             char.popoverWindow?.orderFrontRegardless()
                             char.popoverWindow?.makeKey()
+                            if let terminal = char.terminalView {
+                                char.popoverWindow?.makeFirstResponder(terminal.inputField)
+                            }
                         }
                     }
                 }
